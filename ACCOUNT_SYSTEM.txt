@@ -1,0 +1,27 @@
+ACCOUNT SYSTEM (Updated)
+========================
+
+Roles:
+- User: normal panel access only. Must be validated by Admin/Master before login.
+- Admin: can create, validate, change password, set expiry, and delete User accounts.
+  Cannot create/delete/manage Admin accounts.
+- Master Admin: leader / 67
+
+Default accounts:
+- Admin: admin / changeme123  (pre-validated)
+- Master Admin: leader / 67 (always validated, no expiry)
+
+Signup flow:
+- Anyone can create an account via Sign Up (username + password).
+- New accounts are NOT validated by default.
+- Admin/Master must Validate the ID from Admin or Accounts panel.
+- Optional expiry date can be set (YYYY-MM-DD). After that date login is blocked.
+
+Login:
+- Only username + password required.
+- Unvalidated or expired user accounts cannot login.
+
+Master Admin authentication:
+- Login directly with leader / 67. No separate passkey.
+
+The master account is created automatically on first run if it does not already exist.

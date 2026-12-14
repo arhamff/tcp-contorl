@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Leader Bot • Panel</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+                    colors: {
+                        surface: { DEFAULT: '#0c0d12', card: '#12141c', hover: '#1a1d28' },
+                        accent: { DEFAULT: '#f97316', dim: 'rgba(249,115,22,0.15)' }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        * { -webkit-tap-highlight-color: transparent; }
+        body { background: #07080c; font-family: 'Inter', system-ui, sans-serif; color: #f1f5f9; overflow-x: hidden; }
+        body::before {
+            content: '';
+            position: fixed; inset: 0; pointer-events: none; z-index: 0;
+            background:
+                radial-gradient(ellipse 70% 40% at 10% -5%, rgba(249,115,22,0.12), transparent),
+                radial-gradient(ellipse 50% 30% at 90% 110%, rgba(34,211,238,0.08), transparent);
+        }
+        .card {
+            background: rgba(18,20,28,0.9);
+            border: 1px solid rgba(255,255,255,0.06);
+            border-radius: 16px;
+            backdrop-filter: blur(12px);
+            transition: border-color 0.2s, transform 0.2s;
+        }
+        .card:hover { border-color: rgba(249,115,22,0.2); }
+        .sidebar {
+            position: fixed; left: -100%; top: 0; width: 280px; height: 100%;
+            background: #0c0d12; z-index: 1000; transition: 0.35s cubic-bezier(0.4,0,0.2,1);
+            border-right: 1px solid rgba(255,255,255,0.06);
+        }
+        .sidebar.active { left: 0; }
+        .overlay {
+            display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7);
+            z-index: 999; backdrop-filter: blur(4px);
+        }
+        .overlay.active { display: block; }
+        .nav-item {
+            display: flex; align-items: center; gap: 12px;
+            padding: 12px 16px; border-radius: 12px; cursor: pointer;
+            color: #94a3b8; font-size: 14px; font-weight: 500;
+            transition: all 0.2s;
+        }
+        .nav-item:hover { background: rgba(255,255,255,0.04); color: #e2e8f0; }
+        .nav-item.active {
+            background: rgba(249,115,22,0.12);
+            color: #f97316;
+        }
+        .btn {
+            padding: 11px 14px; border-radius: 11px; font-weight: 600; font-size: 12px;
+            display: flex; align-items: center; justify-content: center; gap: 6px;
+            transition: all 0.2s; width: 100%; text-transform: uppercase; letter-spacing: 0.4px;
+            border: 1px solid transparent; cursor: pointer; font-family: inherit;
+        }
+        .btn-start { background: rgba(16,185,129,0.12); color: #34d399; border-color: rgba(16,185,129,0.25); }
+        .btn-start:hover { background: rgba(16,185,129,0.22); }
+        .btn-stop { background: rgba(239,68,68,0.12); color: #f87171; border-color: rgba(239,68,68,0.25); }
+        .btn-stop:hover { background: rgba(239,68,68,0.22); }
+        .btn-restart { background: rgba(59,130,246,0.12); color: #60a5fa; border-color: rgba(59,130,246,0.25); }
+        .btn-restart:hover { background: rgba(59,130,246,0.22); }
+        .btn-util { background: rgba(255,255,255,0.04); color: #94a3b8; border-color: rgba(255,255,255,0.08); }
+        .btn-util:hover { background: rgba(255,255,255,0.08); color: #e2e8f0; }
+        .btn-accent {
+            background: linear-gradient(135deg, #f97316, #ea580c); color: #fff;
+            border: none; box-shadow: 0 4px 14px rgba(249,115,22,0.3);
+        }
+        .btn-accent:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(249,115,22,0.4); }
+        input, select, textarea {
+            background: rgba(0,0,0,0.35) !important;
+            border: 1px solid rgba(255,255,255,0.08) !important;
+            border-radius: 11px !important;
+            color: #f1f5f9 !important;
+            font-size: 13px !important;
+            padding: 11px 13px !important;
+            width: 100%;
+            font-family: inherit;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+        input:focus, select:focus, textarea:focus {
+            outline: none !important;
+            border-color: #f97316 !important;
+            box-shadow: 0 0 0 3px rgba(249,115,22,0.12) !important;
+        }
+        input::placeholder { color: #4b5563; }
+        #toast {
+            position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(80px);
+            background: #1e2030; border: 1px solid rgba(255,255,255,0.1);
+            color: #f1f5f9; padding: 12px 20px; border-radius: 12px;
+            font-size: 13px; font-weight: 500; z-index: 9999;
+            opacity: 0; transition: all 0.3s; pointer-events: none;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.4); white-space: nowrap;
+        }
+        #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+        .log-box {
+            background: rgba(0,0,0,0.4); border-radius: 12px;
+            height: 180px; overflow-y: auto; font-family: ui-monospace, monospace;
+            font-size: 11px; padding: 12px; color: #94a3b8;
+        }
+        .log-box::-webkit-scrollbar { width: 4px; }
+        .log-box::-webkit-scrollbar-thumb { background: #333; border-radius: 4px; }
+        .status-dot {
+            width: 8px; height: 8px; border-radius: 50%; display: inline-block;
+        }
+        .status-dot.on { background: #34d399; box-shadow: 0 0 8px #34d399; }
+        .status-dot.off { background: #f87171; }
+        .badge {
+            font-size: 10px; font-weight: 600; padding: 3px 8px; border-radius: 6px;
+            text-transform: uppercase; letter-spacing: 0.4px;
+        }
+        .badge-ok { background: rgba(52,211,153,0.15); color: #34d399; }
+        .badge-wait { background: rgba(251,191,36,0.15); color: #fbbf24; }
+        .badge-exp { background: rgba(248,113,113,0.15); color: #f87171; }
+        .badge-admin { background: rgba(167,139,250,0.15); color: #a78bfa; }
+        .badge-user { background: rgba(148,163,184,0.15); color: #94a3b8; }
+        .page { display: none; animation: fadeUp 0.3s ease; }
+        .page.active { display: block; }
+        @keyframes fadeUp {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: none; }
+        }
+        .header-bar {
+            position: sticky; top: 0; z-index: 50;
+            background: rgba(7,8,12,0.85); backdrop-filter: blur(16px);
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+        }
+    </style>
+</head>
+<body class="relative">
+    <div id="toast">SYSTEM ONLINE</div>
+    <div id="overlay" class="overlay" onclick="toggleMenu()"></div>
+
+    <!-- SIDEBAR -->
+    <div id="sidebar" class="sidebar p-5 flex flex-col">
+        <div class="flex items-center gap-3 mb-8 pb-4 border-b border-white/5">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-orange-500 to-orange-600 flex items-center justify-center text-lg shadow-lg shadow-orange-500/30">⚡</div>
+            <div>
+                <h1 class="text-base font-bold tracking-tight">Leader Bot</h1>
+                <p class="text-[10px] text-slate-500 font-medium">Control Panel</p>
+            </div>
+        </div>
+        <nav class="space-y-1 flex-1">
+            <div onclick="showPage('control')" class="nav-item active" id="m-control">
+                <span>🎮</span> Control
+            </div>
+            <div onclick="showPage('accounts')" class="nav-item" id="m-accounts">
+                <span>👥</span> Accounts
+            </div>
+            <div onclick="showPage('friends')" class="nav-item" id="m-friends">
+                <span>👤</span> Friends
+            </div>
+            <div onclick="showPage('clan')" class="nav-item" id="m-clan">
+                <span>🛡️</span> Clan
+            </div>
+            <div onclick="showPage('admin')" class="nav-item" id="m-admin">
+                <span>🛠️</span> Admin
+            </div>
+        </nav>
+        <button onclick="logoutPanel()" class="nav-item mt-4 text-red-400 hover:bg-red-500/10 border border-red-500/10">
+            <span>🚪</span> Logout
+        </button>
+    </div>
+
+    <!-- HEADER -->
+    <header class="header-bar px-4 py-3.5 flex justify-between items-center">
+        <div class="flex items-center gap-3">
+            <button onclick="toggleMenu()" class="text-xl text-orange-500 hover:scale-105 transition p-1">☰</button>
+            <h1 id="page-title" class="text-sm font-semibold tracking-tight uppercase text-slate-200">Control</h1>
+        </div>
+        <div class="flex items-center gap-2">
+            <span class="text-[10px] font-semibold text-orange-400 bg-orange-500/10 px-2.5 py-1 rounded-lg border border-orange-500/20 tracking-wide">V2</span>
+        </div>
+    </header>
+
+    <main class="relative z-10 p-4 max-w-lg mx-auto pb-10">
+
+        <!-- ========== CONTROL PAGE ========== -->
+        <div id="page-control" class="page active space-y-3">
+            <div class="grid grid-cols-2 gap-3">
+                <div class="card p-4">
+                    <p class="text-[10px] text-slate-500 font-semibold uppercase tracking-wider mb-1">Status</p>
+                    <div class="flex items-center gap-2">
+                        <span id="status-dot" class="status-dot off"></span>
+                        <span id="stext" class="text-sm font-semibold text-red-400">Stopped</span>
+                    </div>
+                </div>
+                <div class="card p-4">
+                    <p class="text-[10px] text-slate-500 font-semibold uppercase tracking-wider mb-1">Uptime</p>
+                    <h3 id="timer-display" class="text-sm font-bold font-mono text-cyan-400">0h 0m 0s</h3>
+                </div>
+            </div>
+
+            <div class="card overflow-hidden">
+                <div class="px-4 py-3 border-b border-white/5 flex justify-between items-center">
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-300">Bot Operations</h3>
+                </div>
+                <div class="p-4 grid grid-cols-3 gap-2">
+                    <button onclick="control('start')" class="btn btn-start">▶ Start</button>
+                    <button onclick="control('stop')" class="btn btn-stop">■ Stop</button>
+                    <button onclick="control('restart')" class="btn btn-restart">↻ Restart</button>
+                </div>
+            </div>
+
+            <div class="card p-4 space-y-3">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-300">Bot Credentials</h3>
+                <div>
+                    <label class="text-[10px] text-slate-500 font-semibold uppercase tracking-wider mb-1 block">Bot Name</label>
+                    <input id="name" type="text" placeholder="MyBot">
+                </div>
+                <div>
+                    <label class="text-[10px] text-slate-500 font-semibold uppercase tracking-wider mb-1 block">UID</label>
+                    <input id="uid" type="text" placeholder="Player UID">
+                </div>
+                <div>
+                    <label class="text-[10px] text-slate-500 font-semibold uppercase tracking-wider mb-1 block">Password</label>
+                    <input id="pw" type="password" placeholder="Account password">
+                </div>
+            </div>
+
+            <div class="card overflow-hidden">
+                <div class="px-4 py-3 border-b border-white/5 flex justify-between items-center">
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-300">Live Logs</h3>
+                    <button onclick="document.getElementById('logs').innerHTML=''" class="text-[10px] text-slate-500 hover:text-slate-300">Clear</button>
+                </div>
+                <div id="logs" class="log-box"></div>
+            </div>
+        </div>
+
+        <!-- ========== ACCOUNTS PAGE ========== -->
+        <div id="page-accounts" class="page space-y-3">
+            <div id="web-account-manager" class="hidden space-y-3">
+                <div class="card p-4">
+                    <p class="text-[10px] text-slate-500 mb-1">Logged in as</p>
+                    <p id="account-role-badge" class="text-sm font-semibold text-orange-400">—</p>
+                </div>
+
+                <div class="card p-4 space-y-3">
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-300">Create Account</h3>
+                    <input id="web-username-main" type="text" placeholder="Username">
+                    <input id="web-password-main" type="password" placeholder="Password">
+                    <select id="web-role-main">
+                        <option value="user">User</option>
+                        <option value="admin">Admin</option>
+                    </select>
+                    <input id="web-expiry-main" type="date" title="Expiry date (optional)">
+                    <button onclick="createMainWebAccount()" class="btn btn-accent">Create & Validate</button>
+                </div>
+
+                <div class="card p-4">
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-300 mb-3">All Accounts</h3>
+                    <div id="web-account-list-main" class="space-y-2"></div>
+                </div>
+            </div>
+            <div id="accounts-user-only" class="card p-6 text-center text-slate-500 text-sm">
+                Account management is available for Admin & Master only.
+            </div>
+        </div>
+
+        <!-- ========== FRIENDS PAGE ========== -->
+        <div id="page-friends" class="page space-y-3">
+            <div class="card p-4">
+                <div class="flex justify-between items-center mb-3">
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-300">Friend List</h3>
+                    <button onclick="fetchFriendList()" class="btn btn-util w-auto px-4">Refresh</button>
+                </div>
+                <div id="nickname-list" class="grid grid-cols-2 gap-2 min-h-[60px]">
+                    <p class="col-span-2 text-center text-[11px] text-slate-600 py-4">Configure UID & Password in Control, then refresh.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- ========== CLAN PAGE ========== -->
+        <div id="page-clan" class="page space-y-3">
+            <div class="card p-4 space-y-3">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-300">Clan / Guild Tools</h3>
+                <input id="guild-id" type="text" placeholder="Guild ID">
+                <input id="guild-region" type="text" placeholder="Region (e.g. IND)">
+                <div class="grid grid-cols-2 gap-2">
+                    <button onclick="guildApi('info')" class="btn btn-util">Info</button>
+                    <button onclick="guildApi('members')" class="btn btn-util">Members</button>
+                    <button onclick="guildApi('join')" class="btn btn-start">Join</button>
+                    <button onclick="guildApi('leave')" class="btn btn-stop">Leave</button>
+                </div>
+            </div>
+            <div id="clan-result" class="card p-4 min-h-[100px] text-xs overflow-y-auto font-mono text-slate-400"></div>
+        </div>
+
+        <!-- ========== ADMIN PAGE ========== -->
+        <div id="page-admin" class="page space-y-3">
+            <div class="card p-4 border-t-2 border-purple-500/50">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-orange-400 mb-1">Master Admin Panel</h3>
+                <p class="text-[11px] text-slate-500">Logged in as: <b class="text-orange-400">{{ current_username }}</b></p>
+            </div>
+
+            <div class="card p-4 space-y-3">
+                <div class="flex justify-between items-center">
+                    <p class="text-[10px] text-slate-500 uppercase font-semibold tracking-wider">Global Duration (min)</p>
+                    <p class="text-[11px] text-cyan-400 font-semibold">Active: <span id="current-global-time">--</span>m</p>
+                </div>
+                <div class="flex gap-2">
+                    <input id="new-duration" type="number" placeholder="Minutes" class="flex-1">
+                    <button onclick="saveGlobal()" class="btn btn-accent w-auto px-5">Set</button>
+                </div>
+            </div>
+
+            <div class="card p-4">
+                <p class="text-[10px] text-orange-400 font-semibold uppercase tracking-wider mb-3">Active Bots</p>
+                <div id="active-user-list" class="space-y-2 max-h-48 overflow-y-auto"></div>
+            </div>
+
+            <div class="card p-4 space-y-3">
+                <p class="text-[10px] text-orange-400 font-semibold uppercase tracking-wider">Create Validated ID</p>
+                <input id="web-username" type="text" placeholder="Username">
+                <input id="web-password" type="password" placeholder="Password">
+                <select id="web-role">
+                    <option value="user">User Account</option>
+                    <option value="admin">Admin Account</option>
+                </select>
+                <input id="web-expiry" type="date" title="Expiry date (leave empty = unlimited)">
+                <button onclick="createWebAccount()" class="btn btn-accent">Create & Validate ID</button>
+                <div id="web-account-list" class="mt-2 space-y-2"></div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        const socket = io();
+        let countdown;
+        const currentRole = {{ current_role|tojson }};
+        const currentUsername = {{ current_username|tojson }};
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const manager = document.getElementById('web-account-manager');
+            const userOnly = document.getElementById('accounts-user-only');
+            const accountsMenu = document.getElementById('m-accounts');
+            const adminMenu = document.getElementById('m-admin');
+
+            if (currentRole === 'admin' || currentRole === 'master') {
+                manager.classList.remove('hidden');
+                userOnly.classList.add('hidden');
+                document.getElementById('account-role-badge').innerText = currentUsername + ' (' + currentRole.toUpperCase() + ')';
+                if (currentRole === 'admin') {
+                    const opt = document.querySelector('#web-role-main option[value=admin]');
+                    if (opt) opt.disabled = true;
+                }
+                loadMainWebAccounts();
+            } else {
+                manager.classList.add('hidden');
+                userOnly.classList.remove('hidden');
+                adminMenu.classList.add('hidden');
+                accountsMenu.classList.add('hidden');
+            }
+
+            if (currentRole !== 'master') {
+                adminMenu.classList.add('hidden');
+            } else {
+                loadAdminData();
+            }
+        });
+
+        function toggleMenu() {
+            document.getElementById('sidebar').classList.toggle('active');
+            document.getElementById('overlay').classList.toggle('active');
+        }
+
+        function showPage(p) {
+            ['control', 'accounts', 'friends', 'clan', 'admin'].forEach(pg => {
+                document.getElementById('page-' + pg).classList.remove('active');
+                document.getElementById('m-' + pg).classList.remove('active');
+            });
+            document.getElementById('page-' + p).classList.add('active');
+            document.getElementById('m-' + p).classList.add('active');
+            const titles = { control: 'Control', accounts: 'Accounts', friends: 'Friends', clan: 'Clan', admin: 'Admin' };
+            document.getElementById('page-title').innerText = titles[p] || p;
+            toggleMenu();
+            if (p === 'admin') loadAdminData();
+            if (p === 'accounts' && (currentRole === 'admin' || currentRole === 'master')) loadMainWebAccounts();
+        }
+
+        function msg(t) {
+            const el = document.getElementById('toast');
+            el.innerText = t;
+            el.classList.add('show');
+            setTimeout(() => el.classList.remove('show'), 2500);
+        }
+
+        function updateStat(running, rem) {
+            const stext = document.getElementById('stext');
+            const dot = document.getElementById('status-dot');
+            if (running) {
+                stext.innerText = 'Running';
+                stext.className = 'text-sm font-semibold text-emerald-400';
+                dot.className = 'status-dot on';
+                if (rem !== undefined) startTimer(rem);
+            } else {
+                stext.innerText = 'Stopped';
+                stext.className = 'text-sm font-semibold text-red-400';
+                dot.className = 'status-dot off';
+                clearInterval(countdown);
+                document.getElementById('timer-display').innerText = '0h 0m 0s';
+            }
+        }
+
+        function startTimer(sec) {
+            clearInterval(countdown);
+            let s = sec;
+            const tick = () => {
+                if (s <= 0) { updateStat(false); return; }
+                const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+                document.getElementById('timer-display').innerText = h + 'h ' + m + 'm ' + ss + 's';
+                s--;
+            };
+            tick();
+            countdown = setInterval(tick, 1000);
+        }
+
+        async function control(action) {
+            const name = document.getElementById('name').value.trim();
+            const uid = document.getElementById('uid').value.trim();
+            const pw = document.getElementById('pw').value;
+            if (!name) return msg('Bot name required');
+            if (action === 'start' && (!uid || !pw)) return msg('UID & Password required');
+            localStorage.setItem('bot_name', name);
+            localStorage.setItem('bot_uid', uid);
+            localStorage.setItem('bot_pw', pw);
+            try {
+                const res = await fetch('/api/control', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ action, name, uid, password: pw })
+                });
+                const d = await res.json();
+                msg(d.message || 'Done');
+                if (d.status === 'success') {
+                    if (action === 'start' || action === 'restart') updateStat(true, d.rem_sec);
+                    else updateStat(false);
+                }
+            } catch (e) { msg('Request failed'); }
+        }
+
+        async function saveGlobal() {
+            const duration = document.getElementById('new-duration').value;
+            if (!duration) return msg('Enter minutes');
+            try {
+                const res = await fetch('/api/admin/config', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ duration: parseInt(duration) })
+                });
+                const d = await res.json();
+                msg(d.message || 'Saved');
+                if (d.status === 'success') document.getElementById('current-global-time').innerText = duration;
+            } catch (e) { msg('Failed'); }
+        }
+
+        async function loadAdminData() {
+            try {
+                const conf = await (await fetch('/api/admin/config')).json();
+                document.getElementById('current-global-time').innerText = conf.duration || '--';
+            } catch (e) {}
+            try {
+                const bots = await (await fetch('/api/admin/active_bots')).json();
+                const box = document.getElementById('active-user-list');
+                box.innerHTML = '';
+                if (!bots.length) {
+                    box.innerHTML = '<p class="text-[11px] text-slate-600 text-center py-2">No active bots</p>';
+                } else {
+                    bots.forEach(b => {
+                        const rem = Math.floor(b.rem_sec / 60);
+                        box.innerHTML += `<div class="flex justify-between items-center bg-black/30 rounded-lg px-3 py-2">
+                            <span class="text-xs font-medium">${b.name}</span>
+                            <div class="flex items-center gap-2">
+                                <span class="text-[10px] text-cyan-400">${rem}m left</span>
+                                <button onclick="killBot('${b.name}')" class="text-[10px] text-red-400 hover:text-red-300">Kill</button>
+                            </div>
+                        </div>`;
+                    });
+                }
+            } catch (e) {}
+            loadWebAccounts();
+        }
+
+        async function killBot(name) {
+            try {
+                const res = await fetch('/api/admin/kill_bot', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ name })
+                });
+                const d = await res.json();
+                msg(d.message || 'Done');
+                loadAdminData();
+            } catch (e) { msg('Failed'); }
+        }
+
+        function formatExpiry(exp) {
+            if (!exp) return '<span class="badge badge-ok">Unlimited</span>';
+            try {
+                const d = new Date(exp);
+                const now = new Date();
+                if (d < now) return '<span class="badge badge-exp">Expired</span>';
+                return '<span class="badge badge-ok">' + d.toLocaleDateString() + '</span>';
+            } catch { return '<span class="badge badge-ok">—</span>'; }
+        }
+
+        function renderAccountRow(a, listId) {
+            const valBadge = a.validated
+                ? '<span class="badge badge-ok">Validated</span>'
+                : '<span class="badge badge-wait">Pending</span>';
+            const roleBadge = a.role === 'admin'
+                ? '<span class="badge badge-admin">Admin</span>'
+                : a.role === 'master'
+                ? '<span class="badge badge-admin">Master</span>'
+                : '<span class="badge badge-user">User</span>';
+            const actions = [];
+            if (!a.validated && a.role !== 'master') {
+                actions.push(`<button onclick="validateAccount('${a.username}')" class="text-[10px] text-emerald-400 hover:text-emerald-300 font-semibold">Validate</button>`);
+            }
+            if (a.role !== 'master') {
+                actions.push(`<button onclick="setExpiryPrompt('${a.username}')" class="text-[10px] text-cyan-400 hover:text-cyan-300">Expiry</button>`);
+                actions.push(`<button onclick="changePassPrompt('${a.username}')" class="text-[10px] text-slate-400 hover:text-slate-200">Pass</button>`);
+                actions.push(`<button onclick="deleteAccount('${a.username}')" class="text-[10px] text-red-400 hover:text-red-300">Del</button>`);
+            }
+            return `<div class="bg-black/30 rounded-xl p-3 space-y-2">
+                <div class="flex justify-between items-center">
+                    <span class="text-xs font-semibold">${a.username}</span>
+                    <div class="flex gap-1.5">${roleBadge}${valBadge}</div>
+                </div>
+                <div class="flex justify-between items-center">
+                    <div class="text-[10px] text-slate-500">Exp: ${formatExpiry(a.expiry)}</div>
+                    <div class="flex gap-2">${actions.join('')}</div>
+                </div>
+            </div>`;
+        }
+
+        async function loadWebAccounts() {
+            try {
+                const list = await (await fetch('/api/web_accounts')).json();
+                const box = document.getElementById('web-account-list');
+                if (!box) return;
+                box.innerHTML = list.map(a => renderAccountRow(a)).join('') || '<p class="text-[11px] text-slate-600 text-center">No accounts</p>';
+            } catch (e) {}
+        }
+
+        async function loadMainWebAccounts() {
+            try {
+                const list = await (await fetch('/api/web_accounts')).json();
+                const box = document.getElementById('web-account-list-main');
+                if (!box) return;
+                box.innerHTML = list.map(a => renderAccountRow(a)).join('') || '<p class="text-[11px] text-slate-600 text-center">No accounts</p>';
+            } catch (e) {}
+        }
+
+        async function createWebAccount() {
+            const username = document.getElementById('web-username').value.trim();
+            const password = document.getElementById('web-password').value;
+            const role = document.getElementById('web-role').value;
+            const expRaw = document.getElementById('web-expiry').value;
+            const expiry = expRaw ? new Date(expRaw + 'T23:59:59').toISOString() : null;
+            if (!username || !password) return msg('Username & password required');
+            try {
+                const res = await fetch('/api/web_accounts', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ action: 'create', username, password, role, expiry, validated: true })
+                });
+                const d = await res.json();
+                msg(d.message || 'Done');
+                if (d.status === 'success') {
+                    document.getElementById('web-username').value = '';
+                    document.getElementById('web-password').value = '';
+                    document.getElementById('web-expiry').value = '';
+                    loadWebAccounts();
+                    loadMainWebAccounts();
+                }
+            } catch (e) { msg('Failed'); }
+        }
+
+        async function createMainWebAccount() {
+            const username = document.getElementById('web-username-main').value.trim();
+            const password = document.getElementById('web-password-main').value;
+            const role = document.getElementById('web-role-main').value;
+            const expRaw = document.getElementById('web-expiry-main').value;
+            const expiry = expRaw ? new Date(expRaw + 'T23:59:59').toISOString() : null;
+            if (!username || !password) return msg('Username & password required');
+            try {
+                const res = await fetch('/api/web_accounts', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ action: 'create', username, password, role, expiry, validated: true })
+                });
+                const d = await res.json();
+                msg(d.message || 'Done');
+                if (d.status === 'success') {
+                    document.getElementById('web-username-main').value = '';
+                    document.getElementById('web-password-main').value = '';
+                    document.getElementById('web-expiry-main').value = '';
+                    loadMainWebAccounts();
+                    loadWebAccounts();
+                }
+            } catch (e) { msg('Failed'); }
+        }
+
+        async function validateAccount(username) {
+            try {
+                const res = await fetch('/api/web_accounts', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ action: 'validate', username })
+                });
+                const d = await res.json();
+                msg(d.message || 'Done');
+                loadWebAccounts();
+                loadMainWebAccounts();
+            } catch (e) { msg('Failed'); }
+        }
+
+        async function setExpiryPrompt(username) {
+            const val = prompt('Enter expiry date (YYYY-MM-DD) or leave empty for unlimited:');
+            if (val === null) return;
+            const expiry = val.trim() ? new Date(val.trim() + 'T23:59:59').toISOString() : null;
+            try {
+                const res = await fetch('/api/web_accounts', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ action: 'set_expiry', username, expiry })
+                });
+                const d = await res.json();
+                msg(d.message || 'Done');
+                loadWebAccounts();
+                loadMainWebAccounts();
+            } catch (e) { msg('Failed'); }
+        }
+
+        async function changePassPrompt(username) {
+            const password = prompt('New password for ' + username + ':');
+            if (!password) return;
+            try {
+                const res = await fetch('/api/web_accounts', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ action: 'change_password', username, password })
+                });
+                const d = await res.json();
+                msg(d.message || 'Done');
+            } catch (e) { msg('Failed'); }
+        }
+
+        async function deleteAccount(username) {
+            if (!confirm('Delete account "' + username + '"?')) return;
+            try {
+                const res = await fetch('/api/web_accounts', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ action: 'delete', username })
+                });
+                const d = await res.json();
+                msg(d.message || 'Done');
+                loadWebAccounts();
+                loadMainWebAccounts();
+            } catch (e) { msg('Failed'); }
+        }
+
+        async function fetchFriendList() {
+            const u = localStorage.getItem('bot_uid'), p = localStorage.getItem('bot_pw');
+            const box = document.getElementById('nickname-list');
+            if (!u || !p) return msg('Configure UID & Password in Control first');
+            box.innerHTML = '<p class="col-span-2 text-center text-[11px] text-slate-500 animate-pulse py-4">Loading...</p>';
+            try {
+                const r = await fetch(`https://danger-friend-manager.vercel.app/get_friends_list?uid=${u}&password=${p}`);
+                const d = await r.json();
+                box.innerHTML = '';
+                if (d.friends && d.friends.length > 0) {
+                    d.friends.forEach(f => {
+                        box.innerHTML += `<div class="bg-white/5 p-2.5 rounded-lg text-[11px] truncate border border-white/5">👤 ${f.nickname || f}</div>`;
+                    });
+                } else {
+                    box.innerHTML = '<p class="col-span-2 text-center text-slate-600 py-3 text-[11px]">Empty list</p>';
+                }
+            } catch (e) {
+                msg('Fetch failed');
+                box.innerHTML = '<p class="col-span-2 text-center text-slate-600 py-3 text-[11px]">Failed to load</p>';
+            }
+        }
+
+        async function guildApi(type) {
+            const gid = document.getElementById('guild-id').value.trim();
+            const reg = document.getElementById('guild-region').value.trim() || 'IND';
+            const uid = localStorage.getItem('bot_uid') || '';
+            const pw = localStorage.getItem('bot_pw') || '';
+            if (!gid) return msg('Guild ID required');
+            const box = document.getElementById('clan-result');
+            box.innerHTML = '<span class="text-slate-500">Loading...</span>';
+            try {
+                const url = `/api/proxy_guild?type=${type}&guild_id=${encodeURIComponent(gid)}&region=${encodeURIComponent(reg)}&uid=${encodeURIComponent(uid)}&password=${encodeURIComponent(pw)}`;
+                const r = await fetch(url);
+                const d = await r.json();
+                box.innerHTML = '<pre class="whitespace-pre-wrap break-all">' + JSON.stringify(d, null, 2) + '</pre>';
+            } catch (e) {
+                box.innerHTML = '<span class="text-red-400">Request failed</span>';
+            }
+        }
+
+        function logoutPanel() {
+            window.location.href = '/logout';
+        }
+
+        async function checkLiveStatus() {
+            const name = localStorage.getItem('bot_name');
+            if (!name) return;
+            try {
+                const res = await fetch('/api/check_status', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ name })
+                });
+                const d = await res.json();
+                if (d.running) updateStat(true, d.rem_sec);
+            } catch (e) {}
+        }
+
+        window.onload = () => {
+            document.getElementById('name').value = localStorage.getItem('bot_name') || '';
+            document.getElementById('uid').value = localStorage.getItem('bot_uid') || '';
+            document.getElementById('pw').value = localStorage.getItem('bot_pw') || '';
+            checkLiveStatus();
+        };
+
+        socket.on('new_log', (m) => {
+            if (m.user === localStorage.getItem('bot_name')) {
+                const l = document.getElementById('logs');
+                const d = document.createElement('div');
+                d.className = 'mb-1 text-slate-400 border-l-2 border-orange-500/40 pl-2 leading-relaxed';
+                d.innerText = '[' + new Date().toLocaleTimeString() + '] ' + m.data;
+                l.appendChild(d);
+                l.scrollTop = l.scrollHeight;
+            }
+        });
+
+        socket.on('time_sync', (data) => {
+            if (data.user === localStorage.getItem('bot_name')) startTimer(data.rem_sec);
+        });
+
+        socket.on('status_update', (data) => {
+            if (data.user === localStorage.getItem('bot_name') && !data.running) updateStat(false);
+        });
+    </script>
+</body>
+</html>
